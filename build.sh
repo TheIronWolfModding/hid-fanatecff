@@ -1,0 +1,70 @@
+#!/bin/bash
+# Build + install the hid-fanatecff kernel driver (Fanatec Podium DD1 FFB) via DKMS.
+#
+# DD1 (0EB7:0006) is "experimental" in hid-fanatecff but provides real FFB + sysfs
+# tuning, replacing hid-generic (which only gives raw axes and spams "Invalid code").
+# The base MUST be set to PC/Compatibility mode for the driver to bind.
+#
+# SecureBoot is ON here, but DKMS auto-signs with the enrolled MOK (same path nvidia
+# uses), so the module loads without extra steps.
+#
+# Usage:
+#   sudo ./build.sh            # install (DKMS), debug logging on (helps experimental DD1)
+#   sudo ./build.sh --release  # install without -DDEBUG
+#   sudo ./build.sh reinstall  # remove existing DKMS build first, then install
+#
+# Must run as root (DKMS + apt + udev).
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+PKG=hid-fanatec
+GAME_USER="${SUDO_USER:-vl}"
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "!! run as root: sudo $0 $*" >&2
+    exit 1
+fi
+
+# evdev-joystick (from 'joystick') is required by fanatec.rules; add missing build deps too.
+echo "==> Ensuring prerequisites (joystick, dkms, headers, gcc, make)"
+MISSING=()
+command -v evdev-joystick >/dev/null || MISSING+=(joystick)
+command -v dkms >/dev/null           || MISSING+=(dkms)
+command -v gcc  >/dev/null           || MISSING+=(gcc)
+command -v make >/dev/null           || MISSING+=(make)
+[ -d "/lib/modules/$(uname -r)/build" ] || MISSING+=("linux-headers-$(uname -r)")
+if [ "${#MISSING[@]}" -gt 0 ]; then
+    echo "   installing: ${MISSING[*]}"
+    apt-get update -qq && apt-get install -y "${MISSING[@]}"
+fi
+
+# The udev rules grant device access to the 'games' group; make sure the user is in it.
+if ! id -nG "$GAME_USER" | tr ' ' '\n' | grep -qx games; then
+    echo "==> Adding $GAME_USER to 'games' group (re-login needed for it to take effect)"
+    usermod -aG games "$GAME_USER"
+fi
+
+# Handle reinstall: install.sh refuses if a DKMS build already exists.
+if [ "${1:-}" = "reinstall" ]; then
+    shift
+    VER="$(cd "$ROOT" && sudo -u "$GAME_USER" git describe --tags 2>/dev/null || echo unknown)"
+    echo "==> Removing existing DKMS $PKG ($VER)"
+    dkms remove -m "$PKG" -v "$VER" --all 2>/dev/null || true
+    rm -rf "/usr/src/$PKG-$VER"
+fi
+
+echo "==> Installing driver via DKMS"
+cd "$ROOT"
+./install.sh "$@"
+
+echo "==> Reloading udev rules"
+udevadm control --reload-rules && udevadm trigger
+
+echo "==> Loading module"
+modprobe -r hid_fanatec 2>/dev/null || true
+modprobe hid_fanatec
+
+echo
+echo "Done. Verify with:  lsmod | grep fanatec   and   dmesg | tail"
+echo "If the DD1 is still on hid-generic, set the base to PC mode and replug."
