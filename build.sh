@@ -45,13 +45,16 @@ if ! id -nG "$GAME_USER" | tr ' ' '\n' | grep -qx games; then
     usermod -aG games "$GAME_USER"
 fi
 
-# Handle reinstall: install.sh refuses if a DKMS build already exists.
+# Handle reinstall: install.sh refuses if ANY DKMS build already exists.
+# Purge every installed hid-fanatec version (not just the current git-describe one),
+# so a version mismatch from an earlier install can't block reinstallation.
 if [ "${1:-}" = "reinstall" ]; then
     shift
-    VER="$(cd "$ROOT" && sudo -u "$GAME_USER" git describe --tags 2>/dev/null || echo unknown)"
-    echo "==> Removing existing DKMS $PKG ($VER)"
-    dkms remove -m "$PKG" -v "$VER" --all 2>/dev/null || true
-    rm -rf "/usr/src/$PKG-$VER"
+    for VER in $(dkms status "$PKG" | sed -n "s#^$PKG/\([^,]*\),.*#\1#p" | sort -u); do
+        echo "==> Removing existing DKMS $PKG ($VER)"
+        dkms remove -m "$PKG" -v "$VER" --all 2>/dev/null || true
+        rm -rf "/usr/src/$PKG-$VER"
+    done
 fi
 
 echo "==> Installing driver via DKMS"
