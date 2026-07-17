@@ -744,9 +744,19 @@ static void ftecff_update_slot(struct ftecff_slot *slot,
 	case FF_DAMPER:
 	case FF_INERTIA:
 	case FF_FRICTION:
-		slot->current_cmd[2] = SCALE_COEFF(parameters->k1, 4);
-		slot->current_cmd[4] = SCALE_COEFF(parameters->k2, 4);
-		slot->current_cmd[6] = SCALE_VALUE_U16(parameters->clip, 8);
+		// Highres bases (DD1/DD2/CSL DD) render the coefficient as an 8-bit
+		// magnitude in byte 2/4; the legacy 4-bit scaling is far too weak (max
+		// 0x0f) to be felt, and writing coeff high bytes into byte 3/5 is read as
+		// negative damping -> oscillation. Keep byte 3/5 zero for these bases.
+		if (highres) {
+			slot->current_cmd[2] = SCALE_COEFF(parameters->k1, 8);
+			slot->current_cmd[4] = SCALE_COEFF(parameters->k2, 8);
+			slot->current_cmd[6] = SCALE_VALUE_U16(parameters->clip, 8);
+		} else {
+			slot->current_cmd[2] = SCALE_COEFF(parameters->k1, 4);
+			slot->current_cmd[4] = SCALE_COEFF(parameters->k2, 4);
+			slot->current_cmd[6] = SCALE_VALUE_U16(parameters->clip, 8);
+		}
 		break;
 	}
 

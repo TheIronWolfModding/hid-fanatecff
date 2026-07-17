@@ -589,8 +589,15 @@ handle_pid_set_periodic(struct ftec_drv_data *drv_data, struct hid_device *hdev,
 	      params->period, params->magnitude, params->offset, params->phase);
 
 	effect->u.periodic.period = params->period == 0xffff ? 0 : params->period;
-	// NOTE: some games abuse periodic to actually send constant force
-	if (effect->u.periodic.period != 0) {
+	// NOTE: some games abuse periodic to actually send constant force.
+	// gMotor/ISI sims (e.g. GTR2) use a zero-magnitude Sine with the signed steering
+	// force in the DC offset. Previously only period==0 was treated as constant; the
+	// period!=0 && magnitude==0 case wrote the force into u.periodic.offset while
+	// effect->type stayed FF_CONSTANT (set by an earlier set_effect), so the constant
+	// renderer read u.constant.level (== u.periodic.magnitude == 0) -> zero force.
+	// Treat any magnitude==0 periodic as a constant force carried by the offset.
+	if (effect->u.periodic.period != 0 && params->magnitude != 0) {
+		effect->type = FF_PERIODIC;
 		effect->u.periodic.magnitude = params->magnitude;
 		effect->u.periodic.offset = params->offset;
 		effect->u.periodic.phase = 0x10000ULL * params->phase / 360;
