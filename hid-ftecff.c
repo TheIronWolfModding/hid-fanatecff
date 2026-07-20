@@ -952,9 +952,10 @@ static __always_inline int ftecff_timer(struct ftec_drv_data *drv_data)
 			continue;
 		}
 
-		// Silence a stuck-on periodic: refreshed every frame while active, so
-		// a gap > ff_watchdog_ms means the game left it playing. Constant
-		// (steering) is legitimately held between updates, so it is excluded.
+		// Runs every timer tick (timer_msecs, 2ms). Silence a stuck-on
+		// periodic: refreshed every frame while active, so a gap >
+		// ff_watchdog_ms means the game left it playing. Constant (steering)
+		// is legitimately held between updates, so it is excluded.
 		if (ff_watchdog_ms &&
 		    state->effect.type == FF_PERIODIC &&
 		    state->effect.u.periodic.magnitude != 0 &&
@@ -1115,12 +1116,10 @@ static int ftecff_upload_effect(struct input_dev *dev, struct ff_effect *effect,
 		}
 	}
 
-	/* A periodic with period 0 is not yet renderable, but GTR2 promotes its
-	 * rumble effect to FF_PERIODIC at set_effect before the first set_periodic
-	 * supplies a period, and re-uploads it every frame. Rejecting it here spams
-	 * "Uploading effect failed" each frame. Accept and store it instead - the
-	 * combine loop and phase math already guard period==0, so it renders silent
-	 * until a real period arrives. */
+	// GTR2 promotes its rumble to FF_PERIODIC before the first period arrives
+	// and re-uploads every frame; rejecting period==0 here spams "Uploading
+	// effect failed". Accept it - the combine loop and phase math guard
+	// period==0, so it renders silent until a real period arrives.
 	if (test_bit(FF_EFFECT_STARTED, &state->flags) &&
 	    effect->type != state->effect.type) {
 		return -EINVAL;
