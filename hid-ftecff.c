@@ -61,9 +61,10 @@ static int profile = 1;
 module_param(profile, int, 0660);
 MODULE_PARM_DESC(profile, "Enable profile debug messages.");
 
-// A periodic effect (e.g. GTR2's rumble strip) is re-uploaded every frame while
-// active. If an audible periodic gets no upload for this many ms, the game left
-// it playing -> force it silent. 0 disables.
+/* A periodic effect (e.g. GTR2's rumble strip) is re-uploaded every frame
+   while active. If an audible periodic gets no upload for this many ms, the
+   game left it playing -> force it silent. 0 disables.
+*/
 static int ff_watchdog_ms = 500;
 module_param(ff_watchdog_ms, int, 0660);
 MODULE_PARM_DESC(ff_watchdog_ms, "Silence a periodic effect not updated for this many ms (0=off).");
