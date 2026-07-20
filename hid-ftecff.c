@@ -953,10 +953,9 @@ static __always_inline int ftecff_timer(struct ftec_drv_data *drv_data)
 			continue;
 		}
 
-		// Runs every timer tick (timer_msecs, 2ms). Silence a stuck-on
-		// periodic: refreshed every frame while active, so a gap >
-		// ff_watchdog_ms means the game left it playing. Constant (steering)
-		// is legitimately held between updates, so it is excluded.
+		// Silence a stuck-on periodic: refreshed every frame while active, so
+		// a gap > ff_watchdog_ms means the game left it playing. Constant
+		// (steering) is legitimately held between updates, so it is excluded.
 		if (ff_watchdog_ms &&
 		    state->effect.type == FF_PERIODIC &&
 		    state->effect.u.periodic.magnitude != 0 &&
