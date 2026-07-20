@@ -61,9 +61,9 @@ static int profile = 1;
 module_param(profile, int, 0660);
 MODULE_PARM_DESC(profile, "Enable profile debug messages.");
 
-/* A periodic effect (e.g. GTR2's rumble strip) is re-uploaded by the game every
- * frame while active. If an audible periodic gets no upload for this many ms, the
- * game has stopped driving it but left it playing -> force it silent. 0 disables. */
+// A periodic effect (e.g. GTR2's rumble strip) is re-uploaded every frame while
+// active. If an audible periodic gets no upload for this many ms, the game left
+// it playing -> force it silent. 0 disables.
 static int ff_watchdog_ms = 500;
 module_param(ff_watchdog_ms, int, 0660);
 MODULE_PARM_DESC(ff_watchdog_ms, "Silence a periodic effect not updated for this many ms (0=off).");
@@ -952,11 +952,9 @@ static __always_inline int ftecff_timer(struct ftec_drv_data *drv_data)
 			continue;
 		}
 
-		/* Watchdog: an audible periodic that the game has stopped
-		 * re-uploading (see ff_watchdog_ms) is stuck-on; force it silent.
-		 * The game refreshes an active periodic every frame, so a gap this
-		 * long means it was left playing. Not applied to other effect types
-		 * (constant steering force is legitimately held between updates). */
+		// Silence a stuck-on periodic: refreshed every frame while active, so
+		// a gap > ff_watchdog_ms means the game left it playing. Constant
+		// (steering) is legitimately held between updates, so it is excluded.
 		if (ff_watchdog_ms &&
 		    state->effect.type == FF_PERIODIC &&
 		    state->effect.u.periodic.magnitude != 0 &&
