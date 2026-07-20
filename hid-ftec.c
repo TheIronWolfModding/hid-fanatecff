@@ -592,13 +592,9 @@ handle_pid_set_periodic(struct ftec_drv_data *drv_data, struct hid_device *hdev,
 	// NOTE: some games abuse periodic to send constant force. gMotor/ISI sims (GTR2)
 	// use a zero-magnitude Sine with the force in the DC offset -> route to constant.
 	if (new_period != 0 && params->magnitude != 0) {
-		// Genuine periodic update (non-zero magnitude). If set_effect could
-		// not promote the type - the Sine-wave case, since Sine is excluded
-		// there because GTR2's steering force is a zero-magnitude Sine -
-		// promote it here so Sine-wave vibes (steer/throttle/brake) work.
-		// Steering never has magnitude != 0, so it stays constant. A non-Sine
-		// wave is already FF_PERIODIC (set_effect), and if a stray Sine guess
-		// happens before set_effect, set_effect later corrects the waveform.
+		// Non-zero magnitude, so promote to periodic here to cover Sine
+		// vibes (set_effect excludes Sine, as GTR2 steering is a zero-mag
+		// Sine that must stay constant).
 		if (effect->type != FF_PERIODIC) {
 			effect->type = FF_PERIODIC;
 			effect->u.periodic.waveform = FF_SINE;
@@ -611,14 +607,10 @@ handle_pid_set_periodic(struct ftec_drv_data *drv_data, struct hid_device *hdev,
 		   effect->u.periodic.waveform >= FF_SQUARE &&
 		   effect->u.periodic.waveform <= FF_SAW_DOWN &&
 		   effect->u.periodic.waveform != FF_SINE) {
-		// Genuine periodic waveform (square/triangle/saw, e.g. GTR2 rumble
-		// strip): keep it periodic even when momentarily quiet (between
-		// kerbs) instead of latching to constant, which would corrupt the
-		// waveform via the constant/periodic union and kill the effect.
-		// CRUCIAL: never store a zero period - GTR2 sends period=0 resets
-		// when the rumble is idle, and the phase math divides by period, so
-		// a zero period would divide-by-zero and break the FF timer for ALL
-		// effects. Keep the last valid period; magnitude 0 already silences it.
+		// Keep square/triangle/saw (e.g. GTR2 rumble strip) periodic even when
+		// momentarily quiet, instead of latching to constant (which corrupts
+		// the waveform via the union). Never store period=0: GTR2 sends it on
+		// idle and the phase math divides by period. Magnitude 0 silences it.
 		if (new_period != 0)
 			effect->u.periodic.period = new_period;
 		effect->u.periodic.magnitude = params->magnitude;
