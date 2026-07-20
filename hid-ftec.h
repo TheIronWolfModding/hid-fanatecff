@@ -54,6 +54,7 @@ struct ftecff_effect_state {
 	unsigned long flags;
 	unsigned long time_playing;
 	unsigned long updated_at;
+	unsigned long last_upload;
 	unsigned int phase;
 	unsigned int phase_adj;
 	unsigned int count;

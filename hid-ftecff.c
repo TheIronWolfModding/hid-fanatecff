@@ -61,6 +61,13 @@ static int profile = 1;
 module_param(profile, int, 0660);
 MODULE_PARM_DESC(profile, "Enable profile debug messages.");
 
+/* A periodic effect (e.g. GTR2's rumble strip) is re-uploaded by the game every
+ * frame while active. If an audible periodic gets no upload for this many ms, the
+ * game has stopped driving it but left it playing -> force it silent. 0 disables. */
+static int ff_watchdog_ms = 500;
+module_param(ff_watchdog_ms, int, 0660);
+MODULE_PARM_DESC(ff_watchdog_ms, "Silence a periodic effect not updated for this many ms (0=off).");
+
 static const signed short ftecff_wheel_effects[] = {
 	FF_CONSTANT, FF_SPRING,	  FF_DAMPER,   FF_INERTIA,
 	FF_FRICTION, FF_PERIODIC, FF_SINE,     FF_SQUARE,
@@ -945,6 +952,23 @@ static __always_inline int ftecff_timer(struct ftec_drv_data *drv_data)
 			continue;
 		}
 
+		/* Watchdog: an audible periodic that the game has stopped
+		 * re-uploading (see ff_watchdog_ms) is stuck-on; force it silent.
+		 * The game refreshes an active periodic every frame, so a gap this
+		 * long means it was left playing. Not applied to other effect types
+		 * (constant steering force is legitimately held between updates). */
+		if (ff_watchdog_ms &&
+		    state->effect.type == FF_PERIODIC &&
+		    state->effect.u.periodic.magnitude != 0 &&
+		    time_after(now, state->last_upload + ff_watchdog_ms)) {
+			hid_warn_ratelimited(drv_data->hid,
+				"FF watchdog: silenced stuck periodic effect %i (no update for >%d ms)\n",
+				effect_id, ff_watchdog_ms);
+			STOP_EFFECT(state);
+			drv_data->effects_used--;
+			continue;
+		}
+
 		switch (state->effect.type) {
 		case FF_CONSTANT:
 			parameters[0].level += ftecff_calculate_constant(state);
@@ -1109,6 +1133,7 @@ static int ftecff_upload_effect(struct input_dev *dev, struct ff_effect *effect,
 	if (test_bit(FF_EFFECT_STARTED, &state->flags)) {
 		__set_bit(FF_EFFECT_UPDATING, &state->flags);
 		state->updated_at = now;
+		state->last_upload = now;
 	}
 
 	spin_unlock_irqrestore(&drv_data->timer_lock, flags);
@@ -1147,6 +1172,7 @@ static int ftecff_play_effect(struct input_dev *dev, int effect_id, int value)
 		}
 		__set_bit(FF_EFFECT_STARTED, &state->flags);
 		state->start_at = now;
+		state->last_upload = now;
 		state->count = value;
 	} else {
 		if (test_bit(FF_EFFECT_STARTED, &state->flags)) {
