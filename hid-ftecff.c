@@ -1117,10 +1117,12 @@ static int ftecff_upload_effect(struct input_dev *dev, struct ff_effect *effect,
 		}
 	}
 
-	if (effect->type == FF_PERIODIC && effect->u.periodic.period == 0) {
-		return -EINVAL;
-	}
-
+	/* A periodic with period 0 is not yet renderable, but GTR2 promotes its
+	 * rumble effect to FF_PERIODIC at set_effect before the first set_periodic
+	 * supplies a period, and re-uploads it every frame. Rejecting it here spams
+	 * "Uploading effect failed" each frame. Accept and store it instead - the
+	 * combine loop and phase math already guard period==0, so it renders silent
+	 * until a real period arrives. */
 	if (test_bit(FF_EFFECT_STARTED, &state->flags) &&
 	    effect->type != state->effect.type) {
 		return -EINVAL;

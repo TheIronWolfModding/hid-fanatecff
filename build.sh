@@ -76,8 +76,32 @@ echo "==> Reloading udev rules"
 udevadm control --reload-rules && udevadm trigger
 
 echo "==> Loading module"
-modprobe -r hid_fanatec 2>/dev/null || true
+WANT_SRCVER=$(modinfo -F srcversion "/lib/modules/$(uname -r)/updates/dkms/$PKG.ko" 2>/dev/null || true)
+# The running module can only be swapped when its refcount is 0. This kernel has
+# CONFIG_MODULE_FORCE_UNLOAD unset, so rmmod -f does NOT help - a module held open
+# by an app (GTR2 holds the DD1 force-feedback device; JoyToKey/CrewChief do not)
+# simply cannot be unloaded, and the rebuilt module never loads. Detect that up
+# front and tell the user exactly what to close, instead of silently keeping the
+# old module.
+if lsmod | grep -q '^hid_fanatec'; then
+    REFCNT=$(awk '/^hid_fanatec /{print $3}' /proc/modules)
+    if ! modprobe -r hid_fanatec 2>/dev/null; then
+        echo "!! Cannot unload hid_fanatec (in use, refcount=$REFCNT)."
+        echo "   Close GTR2 (it holds the wheel's force-feedback device open;"
+        echo "   JoyToKey/CrewChief are fine), then rerun this, or reboot."
+        echo "   The new module is installed on disk and will load on next boot."
+        exit 1
+    fi
+fi
 modprobe hid_fanatec
+
+RUN_SRCVER=$(cat /sys/module/hid_fanatec/srcversion 2>/dev/null || true)
+if [ -n "$WANT_SRCVER" ] && [ "$RUN_SRCVER" != "$WANT_SRCVER" ]; then
+    echo "!! WARNING: running module ($RUN_SRCVER) does not match the just-built one"
+    echo "   ($WANT_SRCVER). Close GTR2 and rerun, or reboot to load the new module."
+else
+    echo "   loaded srcversion $RUN_SRCVER (matches build)"
+fi
 
 echo
 echo "Done. Verify with:  lsmod | grep fanatec   and   dmesg | tail"
