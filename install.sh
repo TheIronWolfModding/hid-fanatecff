@@ -42,6 +42,3 @@ if ! dkms install -m hid-fanatec -v "$version"; then
     fi
     exit 1
 fi
-
-echo "installing module for other kernel versions"
-ls /boot/initrd.img-* | cut -d- -f2- | xargs -n1 /usr/lib/dkms/dkms_autoinstaller start
