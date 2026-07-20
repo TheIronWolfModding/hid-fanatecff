@@ -622,7 +622,8 @@ ftecff_update_state(struct ftecff_effect_state *state, const unsigned long now)
 		}
 		state->direction_gain =
 			fixp_sin16(effect->direction * 360 / 0x10000);
-		if (effect->type == FF_PERIODIC) {
+		if (effect->type == FF_PERIODIC &&
+		    effect->u.periodic.period != 0) {
 			state->phase_adj = effect->u.periodic.phase * 360 /
 					   effect->u.periodic.period;
 		}
@@ -664,7 +665,8 @@ ftecff_update_state(struct ftecff_effect_state *state, const unsigned long now)
 
 	if (test_bit(FF_EFFECT_PLAYING, &state->flags)) {
 		state->time_playing = time_diff(now, state->play_at);
-		if (effect->type == FF_PERIODIC) {
+		if (effect->type == FF_PERIODIC &&
+		    effect->u.periodic.period != 0) {
 			phase_time = time_diff(now, state->updated_at);
 			state->phase =
 				(phase_time % effect->u.periodic.period) * 360 /
@@ -744,9 +746,19 @@ static void ftecff_update_slot(struct ftecff_slot *slot,
 	case FF_DAMPER:
 	case FF_INERTIA:
 	case FF_FRICTION:
-		slot->current_cmd[2] = SCALE_COEFF(parameters->k1, 4);
-		slot->current_cmd[4] = SCALE_COEFF(parameters->k2, 4);
-		slot->current_cmd[6] = SCALE_VALUE_U16(parameters->clip, 8);
+		// On DD1, the legacy 4-bit coeff (max 0x0f) was too weak to feel; an
+		// 8-bit coeff in byte 2/4 produces clear resistance. Non-zero byte 3/5
+		// caused oscillation instead of damping, so keep them zero. Applied to
+		// highres bases; other models untested.
+		if (highres) {
+			slot->current_cmd[2] = SCALE_COEFF(parameters->k1, 8);
+			slot->current_cmd[4] = SCALE_COEFF(parameters->k2, 8);
+			slot->current_cmd[6] = SCALE_VALUE_U16(parameters->clip, 8);
+		} else {
+			slot->current_cmd[2] = SCALE_COEFF(parameters->k1, 4);
+			slot->current_cmd[4] = SCALE_COEFF(parameters->k2, 4);
+			slot->current_cmd[6] = SCALE_VALUE_U16(parameters->clip, 8);
+		}
 		break;
 	}
 

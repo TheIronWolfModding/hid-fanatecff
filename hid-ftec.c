@@ -588,9 +588,28 @@ handle_pid_set_periodic(struct ftec_drv_data *drv_data, struct hid_device *hdev,
 	DEBUG("set_periodic: %x %x %x %x %x %x", effect->id, params->id,
 	      params->period, params->magnitude, params->offset, params->phase);
 
-	effect->u.periodic.period = params->period == 0xffff ? 0 : params->period;
-	// NOTE: some games abuse periodic to actually send constant force
-	if (effect->u.periodic.period != 0) {
+	u16 new_period = params->period == 0xffff ? 0 : params->period;
+	// NOTE: some games abuse periodic to send constant force. gMotor/ISI sims (GTR2)
+	// use a zero-magnitude Sine with the force in the DC offset -> route to constant.
+	if (new_period != 0 && params->magnitude != 0) {
+		effect->u.periodic.period = new_period;
+		effect->u.periodic.magnitude = params->magnitude;
+		effect->u.periodic.offset = params->offset;
+		effect->u.periodic.phase = 0x10000ULL * params->phase / 360;
+	} else if (effect->type == FF_PERIODIC &&
+		   effect->u.periodic.waveform >= FF_SQUARE &&
+		   effect->u.periodic.waveform <= FF_SAW_DOWN &&
+		   effect->u.periodic.waveform != FF_SINE) {
+		// Genuine periodic waveform (square/triangle/saw, e.g. GTR2 rumble
+		// strip): keep it periodic even when momentarily quiet (between
+		// kerbs) instead of latching to constant, which would corrupt the
+		// waveform via the constant/periodic union and kill the effect.
+		// CRUCIAL: never store a zero period - GTR2 sends period=0 resets
+		// when the rumble is idle, and the phase math divides by period, so
+		// a zero period would divide-by-zero and break the FF timer for ALL
+		// effects. Keep the last valid period; magnitude 0 already silences it.
+		if (new_period != 0)
+			effect->u.periodic.period = new_period;
 		effect->u.periodic.magnitude = params->magnitude;
 		effect->u.periodic.offset = params->offset;
 		effect->u.periodic.phase = 0x10000ULL * params->phase / 360;
@@ -623,15 +642,28 @@ static int handle_pid_set_effect(struct ftec_drv_data *drv_data,
 	      params->axes_enable, params->direction_enable,
 	      params->direction[0], params->direction[1]);
 
-	// NOTE: ignore type provided by set-effect if effect type
-	//  already set by set_constant or set_periodic
-	if (effect->type == 0) {
+	// Determine the intended type/waveform. gMotor/ISI sims (GTR2) send an init
+	// set_periodic (period 0, magnitude 0) BEFORE set_effect, which latches the
+	// type to FF_CONSTANT; a genuine periodic waveform (square/triangle/saw) must
+	// still be promoted to FF_PERIODIC here, overriding that latch, or it renders
+	// as a (garbage) constant and produces no vibration (e.g. GTR2 rumble strip).
+	// FF_SINE is deliberately excluded: those sims abuse a zero-magnitude sine to
+	// carry constant force in the DC offset, which set_periodic routes to constant.
+	{
 		size_t type_idx = params->type_idx - 1;
-		if (ff_effects[type_idx] == FF_SINE) {
+		u8 eff = ff_effects[type_idx];
+		if (eff >= FF_SQUARE && eff <= FF_SAW_DOWN && eff != FF_SINE) {
 			effect->type = FF_PERIODIC;
-			effect->u.periodic.waveform = ff_effects[type_idx];
-		} else {
-			effect->type = ff_effects[type_idx];
+			effect->u.periodic.waveform = eff;
+		} else if (effect->type == 0) {
+			// ignore type from set-effect if already set by
+			//  set_constant or set_periodic
+			if (eff == FF_SINE) {
+				effect->type = FF_PERIODIC;
+				effect->u.periodic.waveform = eff;
+			} else {
+				effect->type = eff;
+			}
 		}
 	}
 
